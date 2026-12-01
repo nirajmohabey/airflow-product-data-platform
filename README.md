@@ -1,6 +1,6 @@
 # Commerce Product Data Platform
 
-Batch data platform: **incremental ingestion**, **curated staging**, **hard data-quality gates**, and **SCD Type 2** into `dwh.dim_product`. **Airflow 2.8**, **PostgreSQL**, optional **S3/MinIO**, **Docker Compose**, **structured logging**, **no secrets in source**.
+An Airflow DAG loads product changes into PostgreSQL. It checks the incoming rows and keeps a history of each product in `dwh.dim_product`.
 
 ---
 
