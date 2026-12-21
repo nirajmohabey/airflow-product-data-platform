@@ -26,13 +26,15 @@ def export_raw_batch_parquet(
     Returns S3 URI or None.
     """
     settings = settings or get_settings()
-    if not settings.s3_endpoint_url or not settings.aws_access_key_id:
+    if not settings.s3_endpoint_url:
         LOG.info(
             "s3_export_skipped",
             batch_id=batch_id,
-            reason="S3_ENDPOINT_URL or AWS_ACCESS_KEY_ID unset",
+            reason="S3_ENDPOINT_URL unset",
         )
         return None
+    if not settings.aws_access_key_id or not settings.aws_secret_access_key:
+        raise ValueError("Configure a bucket-scoped exporter access key and secret")
 
     conn = psycopg2.connect(**dsn)
     try:
@@ -60,7 +62,7 @@ def export_raw_batch_parquet(
 
     session = boto3.session.Session(
         aws_access_key_id=settings.aws_access_key_id,
-        aws_secret_access_key=settings.aws_secret_access_key or "",
+        aws_secret_access_key=settings.aws_secret_access_key,
         region_name=settings.aws_region,
     )
     client = session.client("s3", endpoint_url=settings.s3_endpoint_url)
