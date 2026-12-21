@@ -121,19 +121,34 @@ OLTP Sources → Incremental Extraction → Staging
 
 **Prerequisites:** Docker Compose v2; Python 3.10+ for scripts/tests.
 
-1. Copy `.env.example` → `.env`; set **`POSTGRES_PASSWORD`** (and host if not localhost).
-2. Start stack: `docker compose up -d postgres airflow-init airflow-scheduler airflow-webserver`
-3. Seed OLTP from CSV (host → `localhost:5432`):
+1. In a fresh checkout, run `python scripts/setup_local.py` once. This creates
+   an ignored `.env` with separate random credentials, including those for
+   optional MinIO. Keep it and resolved Compose settings private. For manual
+   provisioning, fill every required value in `.env.example` with unique values.
+2. Run `docker compose up -d --build postgres airflow-init airflow-scheduler airflow-webserver`.
+   Rebuild after code changes outside the mounted DAG and data directories.
+3. Once PostgreSQL is healthy, seed OLTP from CSV on the host:
 
-   `POSTGRES_PASSWORD=platform POSTGRES_HOST=localhost python scripts/load_oltp_from_csv.py`
+   `python scripts/load_oltp_from_csv.py`
 
-4. UI: `http://localhost:8080` — trigger DAG **`product_dim_scd2_etl`**.
+4. Open `http://127.0.0.1:8080`, sign in as `admin` using the generated
+   `AIRFLOW_ADMIN_PASSWORD`, and trigger **`product_dim_scd2_etl`**.
 
-**Smoke (no Airflow):**  
-`POSTGRES_PASSWORD=platform POSTGRES_HOST=localhost python scripts/run_pipeline_once.py`
+Run `python scripts/run_pipeline_once.py` for a host smoke test without Airflow.
 
-**Upgrade existing DB** (add unique current index):  
-`psql ... -f scripts/upgrade_dim_unique_index.sql`
+**Existing installations.** Back up data before upgrading. Initialization runs
+only on a new PostgreSQL volume. Updating `.env` does not reset existing users.
+Rotate both PostgreSQL logins, move cluster ownership off the old application
+superuser and apply the role restrictions in `docker/init/02_airflow_meta.sql`.
+Reset or disable the previous Airflow admin and rotate MinIO root credentials.
+Use the table owner for `scripts/upgrade_dim_unique_index.sql`.
+
+**Optional MinIO.** Run `docker compose --profile minio up -d minio`.
+Use the generated root identity at `http://127.0.0.1:9001` to create the
+`product-staging` bucket and a dedicated exporter user with only the policy in
+`docker/minio-export-policy.json`. Set the three `EXPORT_*` variables shown in
+`.env.example` with that user's keys and recreate the Airflow containers.
+Never give the exporter root credentials. All host ports are bound to loopback.
 
 **Tests / CI:** `pip install -r requirements.txt` → `POSTGRES_PASSWORD=dummy python -m pytest -q`  
 (GitHub: `.github/workflows/ci.yml`)

@@ -2,15 +2,19 @@ x-airflow-common: &airflow-common
   build: .
   environment: &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres:5432/airflow
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?Run python scripts/setup_local.py}@postgres:5432/airflow
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?Run python scripts/setup_local.py}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
-    AIRFLOW_CONN_PLATFORM_POSTGRES: postgresql://platform:platform@postgres:5432/commerce_dw
+    AIRFLOW_CONN_PLATFORM_POSTGRES: postgresql://platform:${POSTGRES_PASSWORD:?Run python scripts/setup_local.py}@postgres:5432/commerce_dw
     POSTGRES_CONN_ID: platform_postgres
     POSTGRES_HOST: postgres
     POSTGRES_PORT: "5432"
     POSTGRES_USER: platform
-    POSTGRES_PASSWORD: platform
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_local.py}
+    S3_ENDPOINT_URL: ${EXPORT_ENDPOINT_URL:-}
+    AWS_ACCESS_KEY_ID: ${EXPORT_ACCESS_KEY_ID:-}
+    AWS_SECRET_ACCESS_KEY: ${EXPORT_SECRET_ACCESS_KEY:-}
     POSTGRES_DB: commerce_dw
     DATA_DIR: /opt/airflow/repo/data
     LOG_LEVEL: INFO
@@ -18,23 +22,26 @@ x-airflow-common: &airflow-common
     DQ_MIN_ROWS_JEWELRY: "1"
     DQ_MIN_ROWS_SHOES: "1"
   volumes:
-    - ./:/opt/airflow/repo
+    - ./data:/opt/airflow/repo/data:ro
+    - ./orchestration/dags:/opt/airflow/repo/orchestration/dags:ro
 
 services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: platform
-      POSTGRES_PASSWORD: platform
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Run python scripts/setup_local.py}
+      PLATFORM_DB_PASSWORD: ${POSTGRES_PASSWORD:?Run python scripts/setup_local.py}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:?Run python scripts/setup_local.py}
       POSTGRES_DB: commerce_dw
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/init:/docker-entrypoint-initdb.d:ro
       - ./data:/seed-data:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U platform -d commerce_dw"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U platform -d commerce_dw"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -43,24 +50,31 @@ services:
     image: minio/minio:RELEASE.2024-05-10T01-41-38Z
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: minio
-      MINIO_ROOT_PASSWORD: minio_dev_change_me
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Run python scripts/setup_local.py}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Run python scripts/setup_local.py}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     profiles: ["minio"]
 
   airflow-init:
     <<: *airflow-common
+    environment:
+      <<: *airflow-common-env
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:?Run python scripts/setup_local.py}
     entrypoint: /bin/bash
     command:
-      - -c
+      - -ec
       - |
         airflow db migrate
-        airflow users create \
-          --username admin --password "$${AIRFLOW_ADMIN_PASSWORD:-admin}" \
-          --firstname Admin --lastname User --role Admin \
-          --email admin@example.com || true
+        users=$$(airflow users list --output json)
+        exists=$$(python -c 'import json, sys; print(any(u["username"] == "admin" for u in json.load(sys.stdin)))' <<< "$$users")
+        if [[ "$$exists" == False ]]; then
+          airflow users create \
+            --username admin --password "$${AIRFLOW_ADMIN_PASSWORD}" \
+            --firstname Admin --lastname User --role Admin \
+            --email admin@example.com
+        fi
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,7 +99,7 @@ services:
       airflow-init:
         condition: service_completed_successfully
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     restart: unless-stopped
 
 volumes:

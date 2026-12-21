@@ -10,7 +10,6 @@ from airflow.models import DagBag
 
 
 def test_dag_bag_no_import_errors() -> None:
-    os.environ.setdefault("POSTGRES_PASSWORD", "platform")
     os.environ.setdefault("POSTGRES_CONN_ID", "platform_postgres")
 
     from pathlib import Path
