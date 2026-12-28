@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from airflow.hooks.base import BaseHook
+from airflow.sdk import BaseHook
 
 
 def postgres_dsn_from_airflow(conn_id: str) -> dict[str, Any]:

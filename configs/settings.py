@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     # Airflow connection id (PostgresHook)
     postgres_conn_id: str = Field(default="platform_postgres", alias="POSTGRES_CONN_ID")
 
-    # Optional S3-compatible staging (MinIO / AWS)
+    # Optional S3-compatible staging
     s3_endpoint_url: Optional[str] = Field(default=None, alias="S3_ENDPOINT_URL")
     s3_bucket_staging: str = Field(default="product-staging", alias="S3_BUCKET_STAGING")
     aws_access_key_id: Optional[str] = Field(default=None, alias="AWS_ACCESS_KEY_ID")

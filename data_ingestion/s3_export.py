@@ -1,4 +1,4 @@
-"""Optional landing of incremental raw rows to S3-compatible storage (MinIO / AWS)."""
+"""Optional landing of incremental raw rows to S3-compatible storage."""
 
 from __future__ import annotations
 

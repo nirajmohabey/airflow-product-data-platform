@@ -4,7 +4,7 @@ test:
 	python -m pytest -q
 
 up:
-	docker compose up -d postgres airflow-init airflow-scheduler airflow-webserver
+	docker compose up -d postgres airflow-init airflow-scheduler airflow-dag-processor airflow-apiserver
 
 seed:
 	python scripts/load_oltp_from_csv.py

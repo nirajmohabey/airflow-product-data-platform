@@ -1,4 +1,4 @@
-# Extra deps on apache/airflow:2.8.4-python3.11 (pinned via constraints in Dockerfile)
+# Extra deps on apache/airflow:3.4.1-python3.11 (pinned via constraints in Dockerfile)
 pandas>=2.0.0
 pydantic>=2.0.0
 pydantic-settings>=2.0.0

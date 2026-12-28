@@ -122,10 +122,10 @@ OLTP Sources → Incremental Extraction → Staging
 **Prerequisites:** Docker Compose v2; Python 3.10+ for scripts/tests.
 
 1. In a fresh checkout, run `python scripts/setup_local.py` once. This creates
-   an ignored `.env` with separate random credentials, including those for
-   optional MinIO. Keep it and resolved Compose settings private. For manual
+   an ignored `.env` with separate random credentials. Keep it and resolved
+   Compose settings private. For manual
    provisioning, fill every required value in `.env.example` with unique values.
-2. Run `docker compose up -d --build postgres airflow-init airflow-scheduler airflow-webserver`.
+2. Run `docker compose up -d --build postgres airflow-init airflow-scheduler airflow-dag-processor airflow-apiserver`.
    Rebuild after code changes outside the mounted DAG and data directories.
 3. Once PostgreSQL is healthy, seed OLTP from CSV on the host:
 
@@ -140,15 +140,20 @@ Run `python scripts/run_pipeline_once.py` for a host smoke test without Airflow.
 only on a new PostgreSQL volume. Updating `.env` does not reset existing users.
 Rotate both PostgreSQL logins, move cluster ownership off the old application
 superuser and apply the role restrictions in `docker/init/02_airflow_meta.sql`.
-Reset or disable the previous Airflow admin and rotate MinIO root credentials.
+Reset or disable the previous Airflow admin.
 Use the table owner for `scripts/upgrade_dim_unique_index.sql`.
 
-**Optional MinIO.** Run `docker compose --profile minio up -d minio`.
-Use the generated root identity at `http://127.0.0.1:9001` to create the
-`product-staging` bucket and a dedicated exporter user with only the policy in
-`docker/minio-export-policy.json`. Set the three `EXPORT_*` variables shown in
+**Moving from Airflow 2.8 to 3.4.** Stop the old containers with
+`docker compose down --remove-orphans`, which keeps the database volume. Add
+`AIRFLOW_JWT_SECRET` to `.env` with a new random hex value, then run step 2.
+`airflow-init` upgrades the metadata tables and keeps existing users.
+
+**Optional S3 export.** MinIO no longer publishes container images, so the stack
+does not include an object store. Create a `product-staging` bucket on AWS S3 or
+another S3-compatible service, with a dedicated exporter user that has only the
+policy in `docker/s3-export-policy.json`. Set the three `EXPORT_*` variables shown in
 `.env.example` with that user's keys and recreate the Airflow containers.
-Never give the exporter root credentials. All host ports are bound to loopback.
+Never give the exporter admin credentials. All host ports are bound to loopback.
 
 **Tests / CI:** `pip install -r requirements.txt` → `POSTGRES_PASSWORD=dummy python -m pytest -q`  
 (GitHub: `.github/workflows/ci.yml`)

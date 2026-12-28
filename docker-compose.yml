@@ -3,7 +3,10 @@ x-airflow-common: &airflow-common
   environment: &airflow-common-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?Run python scripts/setup_local.py}@postgres:5432/airflow
-    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?Run python scripts/setup_local.py}
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_SECRET_KEY:?Run python scripts/setup_local.py}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?Run python scripts/setup_local.py}
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
     AIRFLOW_CONN_PLATFORM_POSTGRES: postgresql://platform:${POSTGRES_PASSWORD:?Run python scripts/setup_local.py}@postgres:5432/commerce_dw
@@ -46,17 +49,6 @@ services:
       timeout: 5s
       retries: 10
 
-  minio:
-    image: minio/minio:RELEASE.2024-05-10T01-41-38Z
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Run python scripts/setup_local.py}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Run python scripts/setup_local.py}
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
-    profiles: ["minio"]
-
   airflow-init:
     <<: *airflow-common
     environment:
@@ -67,6 +59,7 @@ services:
       - -ec
       - |
         airflow db migrate
+        airflow fab-db migrate
         users=$$(airflow users list --output json)
         exists=$$(python -c 'import json, sys; print(any(u["username"] == "admin" for u in json.load(sys.stdin)))' <<< "$$users")
         if [[ "$$exists" == False ]]; then
@@ -90,9 +83,19 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
-  airflow-webserver:
+  airflow-dag-processor:
     <<: *airflow-common
-    command: webserver
+    command: dag-processor
+    depends_on:
+      postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
     depends_on:
       postgres:
         condition: service_healthy
@@ -100,6 +103,12 @@ services:
         condition: service_completed_successfully
     ports:
       - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
     restart: unless-stopped
 
 volumes:

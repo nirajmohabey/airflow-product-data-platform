@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from airflow.decorators import dag, task
+from airflow.sdk import dag, task
 
 from configs.settings import get_settings
 from data_ingestion.extractors import extract_incremental_oltp, load_shoes_file_if_changed

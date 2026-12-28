@@ -1,6 +1,6 @@
-FROM apache/airflow:2.8.4-python3.11
+FROM apache/airflow:3.4.1-python3.11
 
-ARG AIRFLOW_CONSTRAINTS_URL=https://raw.githubusercontent.com/apache/airflow/constraints-2.8.4/constraints-3.11.txt
+ARG AIRFLOW_CONSTRAINTS_URL=https://raw.githubusercontent.com/apache/airflow/constraints-3.4.1/constraints-3.11.txt
 
 USER root
 COPY --chown=airflow:root . /opt/airflow/repo

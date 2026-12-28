@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("airflow")
 
-from airflow.models import DagBag
+from airflow.dag_processing.dagbag import DagBag
 
 
 def test_dag_bag_no_import_errors() -> None:
@@ -15,7 +15,7 @@ def test_dag_bag_no_import_errors() -> None:
     from pathlib import Path
 
     dag_folder = Path(__file__).resolve().parents[1] / "orchestration" / "dags"
-    bag = DagBag(dag_folder=str(dag_folder), include_examples=False)
+    bag = DagBag(dag_folder=str(dag_folder))
     assert not bag.import_errors, bag.import_errors
     assert "product_dim_scd2_etl" in bag.dags
     dag = bag.dags["product_dim_scd2_etl"]

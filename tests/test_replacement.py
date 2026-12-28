@@ -38,7 +38,8 @@ def test_airflow_connection_reads_database_from_schema(monkeypatch):
     connection = SimpleNamespace(host="localhost", port=5433, login="demo", password="", schema="commerce_dw")
     hook = Mock()
     hook.get_connection.return_value = connection
-    monkeypatch.setitem(sys.modules, "airflow.hooks.base", SimpleNamespace(BaseHook=hook))
+    monkeypatch.setitem(sys.modules, "airflow", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "airflow.sdk", SimpleNamespace(BaseHook=hook))
     import runpy
     from pathlib import Path
 
