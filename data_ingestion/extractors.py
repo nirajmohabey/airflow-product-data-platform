@@ -4,28 +4,18 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any, Mapping
 
-import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
 from configs.settings import Settings, get_settings
+from data_ingestion.product_csv import replacement_rows
 from monitoring.pipeline_log import get_logger
 
 LOG = get_logger(__name__)
 
-_COLS = ["id", "category", "subcategory", "likes_count", "discount", "raw_price"]
 _ALLOWED_OLTP_TABLES = frozenset({"accessories", "jewelry"})
-
-
-def _file_sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def extract_incremental_oltp(
@@ -147,7 +137,7 @@ def load_shoes_file_if_changed(
     settings: Settings | None = None,
 ) -> int:
     """
-    If seed shoes CSV changed (SHA-256), truncate oltp.shoes and reload.
+    Validate and load a changed CSV, or repair an undersized baseline.
     Returns rows loaded (0 if file unchanged).
     """
     settings = settings or get_settings()
@@ -155,40 +145,27 @@ def load_shoes_file_if_changed(
     if not path.is_file():
         raise FileNotFoundError(f"Shoes seed file not found: {path}")
 
-    digest = _file_sha256(path)
+    content = path.read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
     conn = psycopg2.connect(**dsn)
     conn.autocommit = False
     try:
         with conn.cursor() as cur:
+            cur.execute("LOCK TABLE meta.file_ingestion_ledger IN SHARE ROW EXCLUSIVE MODE")
             cur.execute(
                 "SELECT content_sha256 FROM meta.file_ingestion_ledger WHERE file_logical_name = %s",
                 ("shoes_csv",),
             )
             row = cur.fetchone()
             if row and row[0] == digest:
-                conn.commit()
-                LOG.info("shoes_file_unchanged", sha256=digest[:16], batch_id=batch_id)
-                return 0
+                cur.execute("SELECT COUNT(*) FROM oltp.shoes")
+                if cur.fetchone()[0] >= settings.dq_min_rows_shoes:
+                    conn.commit()
+                    LOG.info("shoes_file_unchanged", sha256=digest[:16], batch_id=batch_id)
+                    return 0
 
-            df = pd.read_csv(path, usecols=_COLS)
-            df = df.drop_duplicates(subset=["id"], keep="last")
-
+            payload = replacement_rows(content, settings.dq_min_rows_shoes)
             cur.execute("TRUNCATE oltp.shoes")
-            payload = []
-            for rid, cat, sub, likes, disc, price in df[_COLS].itertuples(
-                index=False, name=None
-            ):
-                payload.append(
-                    (
-                        int(rid),
-                        str(cat),
-                        str(sub) if sub is not None and not (isinstance(sub, float) and pd.isna(sub)) else None,
-                        int(likes) if likes is not None and not (isinstance(likes, float) and pd.isna(likes)) else 0,
-                        float(disc) if disc is not None and not (isinstance(disc, float) and pd.isna(disc)) else 0.0,
-                        float(price),
-                        datetime.now(timezone.utc),
-                    )
-                )
             execute_values(
                 cur,
                 """

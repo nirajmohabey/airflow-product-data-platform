@@ -20,7 +20,7 @@ x-airflow-common: &airflow-common
     LOG_LEVEL: INFO
     DQ_MIN_ROWS_ACCESSORIES: "1"
     DQ_MIN_ROWS_JEWELRY: "1"
-    DQ_MIN_ROWS_SHOES: "1"
+    DQ_MIN_ROWS_SHOES: "${DQ_MIN_ROWS_SHOES:-10}"
   volumes:
     - ./data:/opt/airflow/repo/data:ro
     - ./orchestration/dags:/opt/airflow/repo/orchestration/dags:ro

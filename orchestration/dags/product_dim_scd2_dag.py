@@ -1,7 +1,7 @@
 """
 Product dimension SCD Type 2 pipeline — production-style DAG.
 
-Flow: OLTP baseline DQ → parallel incremental extract + shoes file gate →
+Flow: shoes file gate → OLTP baseline DQ → parallel incremental extract →
 optional S3 landing → curated snapshot → staging DQ → SCD merge → warehouse DQ.
 """
 
@@ -153,9 +153,9 @@ def product_dim_scd2_etl():
     ta = task_extract_accessories()
     tj = task_extract_jewelry()
     ts = task_load_shoes()
-    t0 >> [ta, tj, ts]
+    ts >> t0 >> [ta, tj]
     traw = task_export_raw()
-    [ta, tj, ts] >> traw
+    [ta, tj] >> traw
     tc = task_build_curated()
     traw >> tc
     tdq = task_dq_curated()

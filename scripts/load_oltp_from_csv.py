@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 # Allow running without installed package layout
@@ -12,42 +11,23 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import pandas as pd
 import psycopg2
 from psycopg2.extras import execute_values
 
 from configs.settings import get_settings
-
-_COLS = ["id", "category", "subcategory", "likes_count", "discount", "raw_price"]
+from data_ingestion.product_csv import replacement_rows
 
 
 def load_table(dsn: dict, table: str, csv_path: Path) -> int:
-    df = pd.read_csv(csv_path, usecols=_COLS)
-    df = df.drop_duplicates(subset=["id"], keep="last")
+    if table not in {"accessories", "jewelry", "shoes"}:
+        raise ValueError("Unknown product table")
+    minimum = getattr(get_settings(), f"dq_min_rows_{table}")
+    rows = replacement_rows(csv_path.read_bytes(), minimum)
     conn = psycopg2.connect(**dsn)
     conn.autocommit = False
     try:
         with conn.cursor() as cur:
             cur.execute(f"TRUNCATE oltp.{table}")
-            rows = []
-            for rid, cat, sub, likes, disc, price in df[_COLS].itertuples(index=False, name=None):
-                rows.append(
-                    (
-                        int(rid),
-                        str(cat),
-                        str(sub)
-                        if sub is not None and not (isinstance(sub, float) and pd.isna(sub))
-                        else None,
-                        int(likes)
-                        if likes is not None and not (isinstance(likes, float) and pd.isna(likes))
-                        else 0,
-                        float(disc)
-                        if disc is not None and not (isinstance(disc, float) and pd.isna(disc))
-                        else 0.0,
-                        float(price),
-                        datetime.now(timezone.utc),
-                    )
-                )
             execute_values(
                 cur,
                 f"""

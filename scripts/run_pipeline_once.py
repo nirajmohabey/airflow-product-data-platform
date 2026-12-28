@@ -28,6 +28,7 @@ def main() -> None:
     dsn = settings.psycopg2_dsn
     batch_id = f"manual_{uuid.uuid4().hex[:12]}"
 
+    load_shoes_file_if_changed(dsn, batch_id=batch_id, settings=settings)
     validate_oltp_baseline(dsn, settings)
     extract_incremental_oltp(
         dsn,
@@ -41,7 +42,6 @@ def main() -> None:
         oltp_table="jewelry",
         batch_id=batch_id,
     )
-    load_shoes_file_if_changed(dsn, batch_id=batch_id, settings=settings)
     export_raw_batch_parquet(dsn, batch_id, settings)
     n = apply_curated_snapshot(dsn, batch_id)
     validate_curated_snapshot(dsn, batch_id, settings)

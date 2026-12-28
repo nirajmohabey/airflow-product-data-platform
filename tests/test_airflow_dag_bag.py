@@ -18,3 +18,5 @@ def test_dag_bag_no_import_errors() -> None:
     bag = DagBag(dag_folder=str(dag_folder), include_examples=False)
     assert not bag.import_errors, bag.import_errors
     assert "product_dim_scd2_etl" in bag.dags
+    dag = bag.dags["product_dim_scd2_etl"]
+    assert dag.get_task("validate_oltp_baseline").upstream_task_ids == {"load_shoes_seed_if_changed"}

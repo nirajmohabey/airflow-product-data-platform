@@ -1,19 +1,23 @@
--- Natural key for SCD2 is (product_nk, source_system): same numeric id can exist in multiple OLTP feeds.
+-- A validated full batch retains only unchanged current versions. A missing
+-- (product_nk, source_system) closes its history without inserting a replacement.
 UPDATE dwh.dim_product d
 SET
     effective_end_date = CURRENT_DATE,
     is_current = FALSE,
     updated_at = now()
-FROM staging.stg_products_curated s
-WHERE s.batch_id = %(batch_id)s
-  AND d.product_nk = s.product_nk
-  AND d.source_system = s.source_system
-  AND d.is_current = TRUE
-  AND (
-      d.category IS DISTINCT FROM s.category
-      OR d.subcategory IS DISTINCT FROM s.subcategory
-      OR d.likes_count IS DISTINCT FROM s.likes_count
-      OR d.discount IS DISTINCT FROM s.discount
-      OR d.raw_price IS DISTINCT FROM s.raw_price
-      OR d.category_avg_price IS DISTINCT FROM s.category_avg_price
+WHERE d.is_current
+  AND EXISTS (
+      SELECT 1 FROM staging.stg_products_curated WHERE batch_id = %(batch_id)s
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM staging.stg_products_curated s
+      WHERE s.batch_id = %(batch_id)s
+        AND d.product_nk = s.product_nk
+        AND d.source_system = s.source_system
+        AND s.category = d.category
+        AND s.subcategory IS NOT DISTINCT FROM d.subcategory
+        AND s.likes_count = d.likes_count
+        AND s.discount = d.discount
+        AND s.raw_price = d.raw_price
+        AND s.category_avg_price = d.category_avg_price
   );

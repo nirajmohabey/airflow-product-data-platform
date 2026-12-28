@@ -14,5 +14,5 @@ def postgres_dsn_from_airflow(conn_id: str) -> dict[str, Any]:
         "port": int(c.port or 5432),
         "user": c.login,
         "password": c.password or "",
-        "dbname": c.database or "postgres",
+        "dbname": c.schema or "postgres",
     }

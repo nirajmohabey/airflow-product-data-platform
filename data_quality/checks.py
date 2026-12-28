@@ -11,6 +11,7 @@ from psycopg2.extras import RealDictCursor
 from configs.settings import Settings, get_settings
 from data_quality.constants import ALLOWED_SOURCE_SYSTEMS
 from monitoring.pipeline_log import get_logger
+from warehouse.db import read_sql
 
 LOG = get_logger(__name__)
 
@@ -133,20 +134,14 @@ def validate_curated_snapshot(
                 )
             results.append(DQResult("curated_source_system_enum", True, "source_system valid"))
 
-            cur.execute(
-                """
-                SELECT
-                    (SELECT COUNT(*) FROM oltp.accessories)
-                  + (SELECT COUNT(*) FROM oltp.jewelry)
-                  + (SELECT COUNT(*) FROM oltp.shoes) AS expected
-                """
-            )
-            expected = int(cur.fetchone()["expected"])
-            if curated_count != expected:
+            cur.execute(read_sql("warehouse/scd_validate_snapshot.sql"), {"batch_id": batch_id})
+            parity = cur.fetchone()
+            if parity["mismatched_keys"]:
                 raise DataQualityError(
-                    f"Row count mismatch: curated={curated_count} oltp_union={expected}"
+                    f"Curated snapshot key mismatch: curated={curated_count} "
+                    f"oltp_union={parity['expected']} mismatched_keys={parity['mismatched_keys']}"
                 )
-            results.append(DQResult("curated_oltp_parity", True, f"counts match expected={expected}"))
+            results.append(DQResult("curated_oltp_parity", True, f"keys match count={curated_count}"))
 
         return results
     finally:

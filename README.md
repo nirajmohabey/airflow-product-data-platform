@@ -20,7 +20,7 @@ Product attributes in retail feeds (**accessories, jewelry, shoes**) **change ov
 |--------|----------------|
 | **Airflow** | DAG `product_dim_scd2_etl`: linear graph, retries + exponential backoff, `max_active_runs=1`. |
 | **Incremental OLTP** | High-water mark on `id` per source (`meta.source_watermark`). |
-| **File feed** | SHA-256 gate on `data/shoes.csv`; truncate/reload `oltp.shoes` when content changes. |
+| **File feed** | Validate the complete shoes file before replacement. Reload on content changes or an undersized table. |
 | **Staging** | Raw landing per `run_id`; curated **full snapshot** for the batch with windowed `category_avg_price`. |
 | **Warehouse** | SCD2 in **parameterized SQL**: surrogate `product_sk`, natural key **`(product_nk, source_system)`**, partial **unique index** on current rows. |
 | **DQ** | Baseline counts, nulls, duplicates, **allowed `source_system` values**, OLTP↔curated **row parity**, temporal SCD invariants. |
@@ -81,14 +81,14 @@ OLTP Sources → Incremental Extraction → Staging
 
 ## 4. Data flow (step-by-step)
 
-1. **Baseline DQ** — Minimum rows on `oltp.accessories`, `oltp.jewelry`, `oltp.shoes` (configurable thresholds).
-2. **Parallel extract (accessories, jewelry)** — `WHERE id > watermark` → `staging.stg_products_raw`; **`ON CONFLICT DO NOTHING`** on `(batch_id, source_system, product_nk)`; watermark updated in the **same transaction**. **`source_system` must equal `oltp_table`** (enforced in code).
-3. **Shoes file gate** — If CSV hash unchanged, skip reload (log includes `batch_id`); else truncate + load `oltp.shoes`, update ledger and shoes watermark.
+1. **Shoes file gate** validates the file after keeping the last row per ID. The default minimum is 10 unique products. Set `DQ_MIN_ROWS_SHOES` to the minimum expected from your feed. A short or malformed file leaves the existing data and ledger intact. An unchanged file can repair an undersized table.
+2. **Baseline checks** verify the minimum row counts in all three OLTP tables after this repair opportunity.
+3. **Parallel extract (accessories, jewelry)** — `WHERE id > watermark` → `staging.stg_products_raw`; **`ON CONFLICT DO NOTHING`** on `(batch_id, source_system, product_nk)`; watermark updated in the **same transaction**. **`source_system` must equal `oltp_table`** (enforced in code).
 4. **Optional S3 export** — If `S3_ENDPOINT_URL` + `AWS_ACCESS_KEY_ID` set, write this batch’s raw incremental rows to Parquet; otherwise skip with structured reason + `batch_id`.
 5. **Curated snapshot** — Transactional delete+insert for `run_id`: full OLTP union + `AVG(raw_price) OVER (PARTITION BY category)`.
-6. **Staging DQ** — Non-empty; no nulls on required fields; no duplicate `(product_nk, source_system)`; `source_system` ∈ allowed set (from `data_quality/constants.py`); **exact row-count parity** with OLTP.
-7. **SCD2 merge** — Single transaction: expire changed current rows; insert new currents where missing.
-8. **Warehouse DQ** — One current per `(product_nk, source_system)`; current rows use `effective_end_date = 9999-12-31`; **non-current rows must not** use open horizon; **start ≤ end** for all versions.
+6. **Staging DQ** — Non-empty; no nulls on required fields; no duplicate `(product_nk, source_system)`; `source_system` ∈ allowed set (from `data_quality/constants.py`); **exact product and source key parity** with OLTP.
+7. **SCD2 merge** — The full snapshot must match the current source keys inside the merge transaction. Missing products expire, changed products get a new version, and returning products open a new version. A partial feed must never be submitted as a full replacement.
+8. **Warehouse DQ** — At most one current per `(product_nk, source_system)`; current rows use `effective_end_date = 9999-12-31`; **non-current rows must not** use open horizon; **start ≤ end** for all versions.
 
 ---
 
@@ -183,3 +183,7 @@ Never give the exporter root credentials. All host ports are bound to loopback.
 ## License
 
 Use freely for portfolio and learning.
+
+### PostgreSQL regression checks
+
+Run `python -m pytest -q` with an empty, disposable local database called `product_pipeline_test`. Set `PGDATABASE` to that name and provide `PGPORT`, `PGUSER` and `PGPASSWORD`. The integration test connects only to loopback and refuses an existing product schema. CI provisions PostgreSQL 17. The optional DAG import test also requires Airflow.

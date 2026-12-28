@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     # Incremental: minimum rows per source per run (fail if below — catches silent failures)
     dq_min_rows_accessories: int = Field(default=1, alias="DQ_MIN_ROWS_ACCESSORIES")
     dq_min_rows_jewelry: int = Field(default=1, alias="DQ_MIN_ROWS_JEWELRY")
-    dq_min_rows_shoes: int = Field(default=1, alias="DQ_MIN_ROWS_SHOES")
+    dq_min_rows_shoes: int = Field(default=10, ge=1, alias="DQ_MIN_ROWS_SHOES")
 
     # Logging
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")

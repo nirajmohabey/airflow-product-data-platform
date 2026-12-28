@@ -9,6 +9,14 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: product_pipeline_test
+          POSTGRES_PASSWORD: local_ci_only
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,4 +27,8 @@ jobs:
       - name: Pytest
         env:
           POSTGRES_PASSWORD: ci_dummy_not_used
+          PGUSER: postgres
+          PGPORT: "5432"
+          PGDATABASE: product_pipeline_test
+          PGPASSWORD: local_ci_only
         run: python -m pytest -q
