@@ -100,9 +100,10 @@ OLTP Sources → Incremental Extraction → Staging
 | `(product_nk, source_system)` | **Composite natural key**—avoids cross-feed ID collisions. |
 | `effective_start_date` / `effective_end_date` | Version window; current version ends `9999-12-31`. |
 | `is_current` | Exactly one `TRUE` per natural key (enforced in app logic + **partial unique index**). |
-| Change detection | `IS DISTINCT FROM` on category, subcategory, likes, discount, raw_price, category_avg_price. |
+| Change detection | Compares category, subcategory, likes, discount and raw_price. |
+| `category_avg_price` | **Type 1**: overwritten on current rows. One price change moves the average for a whole category, so tracking it would create a new version of every product in it. |
 
-**Merge:** (1) Close current row when curated differs. (2) Insert new current if no active row exists for that natural key.
+**Merge:** (1) Close current row when curated differs. (2) Insert new current if no active row exists for that natural key. (3) Refresh `category_avg_price` on current rows in place.
 
 ---
 

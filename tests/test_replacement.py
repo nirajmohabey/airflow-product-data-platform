@@ -124,3 +124,14 @@ def test_replacement_and_snapshot_recovery(tmp_path):
         cur.execute("SELECT count(*), count(*) FILTER (WHERE is_current) FROM dwh.dim_product "
                     "WHERE product_nk=1 AND source_system='shoes'")
         assert cur.fetchone() == (3, 1)
+
+        # One price change moves the category average for all 20 shoes. Only that shoe gets a version.
+        cur.execute("UPDATE oltp.shoes SET raw_price=120 WHERE id=2")
+        merge("price", (1, 1))
+        cur.execute("SELECT DISTINCT category_avg_price FROM dwh.dim_product WHERE is_current AND category='shoes'")
+        assert cur.fetchall() == [(25,)]
+        cur.execute("SELECT category_avg_price FROM dwh.dim_product WHERE NOT is_current AND product_nk=2 "
+                    "AND source_system='shoes'")
+        assert cur.fetchall() == [(20,)]
+        cur.execute("SELECT count(*) FROM dwh.dim_product WHERE product_nk=3 AND source_system='shoes'")
+        assert cur.fetchone() == (1,)

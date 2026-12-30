@@ -1,3 +1,6 @@
+-- category_avg_price is left out on purpose. It moves for every product in a category when one
+-- price changes, so comparing it would open a new version of the whole category.
+-- scd_refresh_category_avg.sql keeps it current instead.
 -- A validated full batch retains only unchanged current versions. A missing
 -- (product_nk, source_system) closes its history without inserting a replacement.
 UPDATE dwh.dim_product d
@@ -19,5 +22,4 @@ WHERE d.is_current
         AND s.likes_count = d.likes_count
         AND s.discount = d.discount
         AND s.raw_price = d.raw_price
-        AND s.category_avg_price = d.category_avg_price
   );

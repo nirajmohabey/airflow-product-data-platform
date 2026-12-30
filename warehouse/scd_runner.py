@@ -16,6 +16,7 @@ def run_scd_type2_merge(dsn: Mapping[str, Any], batch_id: str) -> tuple[int, int
     validate_sql = read_sql("warehouse/scd_validate_snapshot.sql")
     close_sql = read_sql("warehouse/scd_close_changed.sql")
     insert_sql = read_sql("warehouse/scd_insert_new_current.sql")
+    refresh_sql = read_sql("warehouse/scd_refresh_category_avg.sql")
     params = {"batch_id": batch_id}
     conn = psycopg2.connect(**dsn)
     try:
@@ -35,6 +36,7 @@ def run_scd_type2_merge(dsn: Mapping[str, Any], batch_id: str) -> tuple[int, int
             closed = cur.rowcount
             cur.execute(insert_sql, params)
             inserted = cur.rowcount
+            cur.execute(refresh_sql, params)
         conn.commit()
         return closed, inserted
     except Exception:
