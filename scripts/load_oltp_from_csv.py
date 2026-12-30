@@ -58,6 +58,7 @@ def reset_pipeline_cursors(dsn: dict) -> None:
                 VALUES ('accessories', 0, now()), ('jewelry', 0, now()), ('shoes', 0, now())
                 ON CONFLICT (source_name) DO UPDATE SET
                     last_id = 0,
+                    last_updated_at = 'epoch',
                     last_extracted_at = now(),
                     updated_at = now()
                 """

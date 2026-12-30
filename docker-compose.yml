@@ -11,6 +11,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
     AIRFLOW_CONN_PLATFORM_POSTGRES: postgresql://platform:${POSTGRES_PASSWORD:?Run python scripts/setup_local.py}@postgres:5432/commerce_dw
     POSTGRES_CONN_ID: platform_postgres
+    STAGING_RETENTION_DAYS: ${STAGING_RETENTION_DAYS:-7}
     POSTGRES_HOST: postgres
     POSTGRES_PORT: "5432"
     POSTGRES_USER: platform

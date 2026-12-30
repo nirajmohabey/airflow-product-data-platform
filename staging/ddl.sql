@@ -6,6 +6,7 @@ CREATE SCHEMA IF NOT EXISTS meta;
 CREATE TABLE IF NOT EXISTS meta.source_watermark (
     source_name         TEXT PRIMARY KEY,
     last_id             BIGINT NOT NULL DEFAULT 0,
+    last_updated_at     TIMESTAMPTZ NOT NULL DEFAULT 'epoch'::timestamptz,
     last_extracted_at   TIMESTAMPTZ NOT NULL DEFAULT 'epoch'::timestamptz,
     updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
 );

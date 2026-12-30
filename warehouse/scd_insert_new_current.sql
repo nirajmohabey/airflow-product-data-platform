@@ -33,7 +33,6 @@ SELECT
             s.likes_count::text,
             s.discount::text,
             s.raw_price::text,
-            s.category_avg_price::text,
             s.source_system
         )
     )

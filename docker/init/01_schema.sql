@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS oltp.shoes (
 CREATE TABLE IF NOT EXISTS meta.source_watermark (
     source_name TEXT PRIMARY KEY,
     last_id BIGINT NOT NULL DEFAULT 0,
+    last_updated_at TIMESTAMPTZ NOT NULL DEFAULT 'epoch'::timestamptz,
     last_extracted_at TIMESTAMPTZ NOT NULL DEFAULT 'epoch'::timestamptz,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -63,6 +64,7 @@ CREATE TABLE IF NOT EXISTS staging.stg_products_raw (
 );
 
 CREATE INDEX IF NOT EXISTS idx_stg_raw_batch ON staging.stg_products_raw (batch_id);
+CREATE INDEX IF NOT EXISTS idx_stg_raw_extracted ON staging.stg_products_raw (extracted_at);
 CREATE INDEX IF NOT EXISTS idx_stg_raw_source ON staging.stg_products_raw (source_system, product_nk);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_stg_raw_batch_source_nk
     ON staging.stg_products_raw (batch_id, source_system, product_nk);
@@ -82,6 +84,7 @@ CREATE TABLE IF NOT EXISTS staging.stg_products_curated (
 );
 
 CREATE INDEX IF NOT EXISTS idx_stg_curated_batch ON staging.stg_products_curated (batch_id);
+CREATE INDEX IF NOT EXISTS idx_stg_curated_extracted ON staging.stg_products_curated (extracted_at);
 
 CREATE TABLE IF NOT EXISTS dwh.dim_product (
     product_sk BIGSERIAL PRIMARY KEY,
@@ -108,3 +111,30 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_dim_product_current_nk_source
 
 CREATE INDEX IF NOT EXISTS idx_dim_product_nk_versions
     ON dwh.dim_product (product_nk, source_system, effective_start_date);
+
+-- Kept the same as warehouse/history_objects.sql, which upgrades an existing database.
+-- Version windows are half-open: the start day counts and the end day does not. A version that is
+-- replaced on the day it opened is never the answer for a day, so each day has one version.
+CREATE OR REPLACE FUNCTION dwh.dim_product_as_of(day DATE)
+RETURNS SETOF dwh.dim_product
+LANGUAGE sql STABLE
+AS $$
+    SELECT * FROM dwh.dim_product
+    WHERE effective_start_date <= day AND day < effective_end_date
+$$;
+
+-- The extract finds changed rows by updated_at, so an update has to move it.
+CREATE OR REPLACE FUNCTION oltp.touch_updated_at() RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.updated_at := clock_timestamp();
+    RETURN NEW;
+END
+$$;
+CREATE OR REPLACE TRIGGER touch_updated_at BEFORE UPDATE ON oltp.accessories
+    FOR EACH ROW EXECUTE FUNCTION oltp.touch_updated_at();
+CREATE OR REPLACE TRIGGER touch_updated_at BEFORE UPDATE ON oltp.jewelry
+    FOR EACH ROW EXECUTE FUNCTION oltp.touch_updated_at();
+CREATE OR REPLACE TRIGGER touch_updated_at BEFORE UPDATE ON oltp.shoes
+    FOR EACH ROW EXECUTE FUNCTION oltp.touch_updated_at();
