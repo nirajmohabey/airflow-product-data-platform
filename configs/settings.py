@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     dq_min_rows_jewelry: int = Field(default=1, alias="DQ_MIN_ROWS_JEWELRY")
     dq_min_rows_shoes: int = Field(default=10, ge=1, alias="DQ_MIN_ROWS_SHOES")
 
+    # Staging batches older than this are deleted after a successful run
+    staging_retention_days: int = Field(default=7, ge=1, alias="STAGING_RETENTION_DAYS")
+
     # Logging
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 

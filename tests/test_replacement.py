@@ -6,11 +6,12 @@ import psycopg2
 import pytest
 
 from configs.settings import Settings
-from data_ingestion.extractors import load_shoes_file_if_changed
+from data_ingestion.extractors import extract_incremental_oltp, load_shoes_file_if_changed
 from data_ingestion.product_csv import replacement_rows
 from data_quality import (DataQualityError, validate_curated_snapshot,
                           validate_dim_warehouse_invariants, validate_oltp_baseline)
 from transformations.apply_snapshot import apply_curated_snapshot
+from transformations.purge_staging import purge_old_batches
 from warehouse.db import read_sql
 from warehouse.scd_runner import run_scd_type2_merge
 
@@ -135,3 +136,55 @@ def test_replacement_and_snapshot_recovery(tmp_path):
         assert cur.fetchall() == [(20,)]
         cur.execute("SELECT count(*) FROM dwh.dim_product WHERE product_nk=3 AND source_system='shoes'")
         assert cur.fetchone() == (1,)
+
+        # Every version above opened today. Only the current one answers for today.
+        cur.execute("SELECT count(*), bool_and(is_current) FROM dwh.dim_product_as_of(CURRENT_DATE) "
+                    "WHERE product_nk IN (1, 2) AND source_system='shoes'")
+        assert cur.fetchone() == (2, True)
+        # Move the history to earlier days. The change day belongs to the new version alone.
+        cur.execute("UPDATE dwh.dim_product SET effective_start_date = CURRENT_DATE - 10, "
+                    "effective_end_date = CURRENT_DATE - 5 WHERE NOT is_current AND product_nk=2 AND source_system='shoes'")
+        cur.execute("UPDATE dwh.dim_product SET effective_start_date = CURRENT_DATE - 5 "
+                    "WHERE is_current AND product_nk=2 AND source_system='shoes'")
+        validate_dim_warehouse_invariants(dsn)
+        for days_ago, prices in [(11, []), (10, [20]), (6, [20]), (5, [120]), (0, [120])]:
+            cur.execute("SELECT raw_price FROM dwh.dim_product_as_of(CURRENT_DATE - %s) "
+                        "WHERE product_nk=2 AND source_system='shoes'", (days_ago,))
+            assert [price for (price,) in cur.fetchall()] == prices, days_ago
+        cur.execute("UPDATE dwh.dim_product SET effective_end_date = CURRENT_DATE - 3 "
+                    "WHERE NOT is_current AND product_nk=2 AND source_system='shoes'")
+        with pytest.raises(DataQualityError, match="overlap"):
+            validate_dim_warehouse_invariants(dsn)
+
+        # New and changed rows are both extracted, once.
+        def extract(batch):
+            extract_incremental_oltp(dsn, source_system="jewelry", oltp_table="jewelry", batch_id=batch)
+            cur.execute("SELECT product_nk, raw_price FROM staging.stg_products_raw WHERE batch_id=%s ORDER BY 1", (batch,))
+            return cur.fetchall()
+
+        cur.execute("INSERT INTO oltp.jewelry(id,category,raw_price) VALUES(5,'other',50)")
+        assert extract("first") == [(1, 10), (5, 50)]
+        assert extract("nothing new") == []
+        cur.execute("UPDATE oltp.jewelry SET raw_price=11 WHERE id=1")
+        cur.execute("INSERT INTO oltp.jewelry(id,category,raw_price) VALUES(3,'other',30)")
+        assert extract("changed") == [(1, 11), (3, 30)]
+        assert extract("still nothing") == []
+
+        # Old batches go. Recent ones and the running batch stay.
+        cur.execute("UPDATE staging.stg_products_raw SET extracted_at = now() - interval '8 days' WHERE batch_id='first'")
+        cur.execute("UPDATE staging.stg_products_curated SET extracted_at = now() - interval '8 days' "
+                    "WHERE batch_id IN ('initial', 'price')")
+        assert purge_old_batches(dsn, "price", 7) == {
+            "staging.stg_products_raw": 2, "staging.stg_products_curated": 22}
+        cur.execute("SELECT count(*) FROM staging.stg_products_curated WHERE batch_id='price'")
+        assert cur.fetchone()[0] > 0
+        with pytest.raises(ValueError):
+            purge_old_batches(dsn, "price", 0)
+
+        # The upgrade for an existing database: an old watermark extracts everything once.
+        cur.execute("ALTER TABLE meta.source_watermark DROP COLUMN last_updated_at")
+        cur.execute("DROP FUNCTION dwh.dim_product_as_of; DROP FUNCTION oltp.touch_updated_at CASCADE")
+        for _ in range(2):
+            cur.execute(read_sql("warehouse/history_objects.sql"))
+        assert len(extract("after upgrade")) == 3
+        assert extract("caught up") == []

@@ -203,6 +203,22 @@ def validate_dim_warehouse_invariants(dsn: Mapping[str, Any]) -> list[DQResult]:
                     f"Invalid SCD2 date span (start > end): {bad_span} rows"
                 )
 
+            # Windows are half-open, so a version may start on the day the previous one ends.
+            cur.execute(
+                """
+                SELECT COUNT(*) AS c FROM dwh.dim_product a
+                JOIN dwh.dim_product b USING (product_nk, source_system)
+                WHERE a.product_sk < b.product_sk
+                  AND a.effective_start_date < b.effective_end_date
+                  AND b.effective_start_date < a.effective_end_date
+                  AND a.effective_start_date < a.effective_end_date
+                  AND b.effective_start_date < b.effective_end_date
+                """
+            )
+            overlaps = int(cur.fetchone()["c"])
+            if overlaps:
+                raise DataQualityError(f"Versions of one product overlap: {overlaps} pairs")
+
         return [DQResult("dim_scd2_invariants", True, "ok")]
     finally:
         conn.close()

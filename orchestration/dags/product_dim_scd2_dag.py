@@ -29,6 +29,7 @@ from data_quality.checks import (
 from monitoring.pipeline_log import configure_root_logging, get_logger
 from orchestration.runtime import postgres_dsn_from_airflow
 from transformations.apply_snapshot import apply_curated_snapshot
+from transformations.purge_staging import purge_old_batches
 from warehouse.scd_runner import run_scd_type2_merge
 
 # Avoid requiring full Settings (e.g. POSTGRES_PASSWORD) at DAG parse time in dev tools.
@@ -149,6 +150,15 @@ def product_dim_scd2_etl():
         LOG.info("dq_dim_ok")
         return "ok"
 
+    @task(task_id="purge_old_staging")
+    def task_purge_staging(**context) -> dict:
+        settings = get_settings()
+        batch_id = context["run_id"]
+        dsn = postgres_dsn_from_airflow(settings.postgres_conn_id)
+        deleted = purge_old_batches(dsn, batch_id, settings.staging_retention_days)
+        LOG.info("staging_purged", batch_id=batch_id, **{name.split(".")[1]: n for name, n in deleted.items()})
+        return deleted
+
     t0 = task_validate_oltp_baseline()
     ta = task_extract_accessories()
     tj = task_extract_jewelry()
@@ -163,7 +173,7 @@ def product_dim_scd2_etl():
     tm = task_merge_scd()
     tdq >> tm
     tf = task_dq_dim()
-    tm >> tf
+    tm >> tf >> task_purge_staging()
 
 
 product_dim_scd2_etl_dag = product_dim_scd2_etl()

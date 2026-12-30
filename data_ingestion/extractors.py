@@ -50,20 +50,19 @@ def extract_incremental_oltp(
                 (source_system,),
             )
             cur.execute(
-                "SELECT COALESCE(last_id, 0) FROM meta.source_watermark WHERE source_name = %s",
+                "SELECT last_updated_at, last_id FROM meta.source_watermark WHERE source_name = %s",
                 (source_system,),
             )
-            row = cur.fetchone()
-            last_id = int(row[0]) if row else 0
+            last_updated_at, last_id = cur.fetchone()
 
             cur.execute(
                 f"""
                 SELECT id, category, subcategory, likes_count, discount, raw_price, updated_at
                 FROM oltp.{oltp_table}
-                WHERE id > %s
-                ORDER BY id
+                WHERE (updated_at, id) > (%s, %s)
+                ORDER BY updated_at, id
                 """,
-                (last_id,),
+                (last_updated_at, last_id),
             )
             rows = cur.fetchall()
             if not rows:
@@ -104,14 +103,14 @@ def extract_incremental_oltp(
             )
             landed = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else -1
             extracted = len(payload)
-            max_id = max(r[0] for r in rows)
+            max_updated_at, max_id = rows[-1][6], rows[-1][0]
             cur.execute(
                 """
                 UPDATE meta.source_watermark
-                SET last_id = %s, last_extracted_at = now(), updated_at = now()
+                SET last_updated_at = %s, last_id = %s, last_extracted_at = now(), updated_at = now()
                 WHERE source_name = %s
                 """,
-                (max_id, source_system),
+                (max_updated_at, max_id, source_system),
             )
         conn.commit()
         LOG.info(
@@ -119,7 +118,8 @@ def extract_incremental_oltp(
             source=source_system,
             rows_selected=extracted,
             rows_inserted_raw=landed,
-            new_high_watermark=max_id,
+            new_high_watermark=max_updated_at,
+            last_id=max_id,
             batch_id=batch_id,
         )
         return extracted

@@ -10,7 +10,7 @@ GRANT CONNECT ON DATABASE commerce_dw TO platform;
 GRANT USAGE ON SCHEMA oltp, staging, dwh, meta TO platform;
 GRANT SELECT, INSERT, TRUNCATE ON ALL TABLES IN SCHEMA oltp TO platform;
 GRANT SELECT, INSERT ON ALL TABLES IN SCHEMA staging TO platform;
-GRANT DELETE ON staging.stg_products_curated TO platform;
+GRANT DELETE ON ALL TABLES IN SCHEMA staging TO platform;
 GRANT SELECT, INSERT, UPDATE ON dwh.dim_product, meta.source_watermark, meta.file_ingestion_ledger TO platform;
 GRANT DELETE ON meta.file_ingestion_ledger TO platform;
 GRANT USAGE ON SEQUENCE dwh.dim_product_product_sk_seq TO platform;

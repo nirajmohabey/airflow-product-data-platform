@@ -20,6 +20,7 @@ from data_quality.checks import (
     validate_oltp_baseline,
 )
 from transformations.apply_snapshot import apply_curated_snapshot
+from transformations.purge_staging import purge_old_batches
 from warehouse.scd_runner import run_scd_type2_merge
 
 
@@ -47,6 +48,7 @@ def main() -> None:
     validate_curated_snapshot(dsn, batch_id, settings)
     closed, ins = run_scd_type2_merge(dsn, batch_id)
     validate_dim_warehouse_invariants(dsn)
+    purge_old_batches(dsn, batch_id, settings.staging_retention_days)
     print(
         f"OK batch_id={batch_id} curated_rows={n} scd_closed={closed} scd_inserted={ins}"
     )
